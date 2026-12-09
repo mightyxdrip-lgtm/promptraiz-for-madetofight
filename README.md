@@ -21,7 +21,7 @@ Premium AI prompt judge, optimizer, and enhancer. Built for MadeToFight.
 - React 19 + TypeScript
 - Tailwind CSS 4
 - Framer Motion (motion/react)
-- Transformers.js and ONNX Runtime Web (on-device text and vision)
+- WebLLM and Transformers.js (on-device text and vision)
 - Vite
 
 ## Setup
@@ -30,10 +30,10 @@ Run `npm install` and `npm run dev`, then open http://localhost:3000. The public
 
 ## Browser models
 
-- Text audit, optimize and enhance use [SmolLM2-360M-Instruct](https://huggingface.co/onnx-community/SmolLM2-360M-Instruct-ONNX) (about 365 MB).
-- Image-to-Prompt uses [Florence-2-base-ft](https://huggingface.co/onnx-community/Florence-2-base-ft) (about 220 MB).
+- **Text:** WebLLM runs Qwen3.5 0.8B on capable desktops and Qwen2.5 0.5B on phones and lower memory browsers. It uses quantized weights and constrains the audit response to the expected JSON fields.
+- **Images:** Transformers.js runs Florence-2 using WebGPU when available. Desktop browsers can fall back to WebAssembly.
 
-The models run in a Web Worker via WebAssembly. Public weights are downloaded on first use and cached by the browser when storage is available. If the device model is unavailable or cannot handle an input, the site shows a basic local result. Supabase credentials are only needed for the optional usage history and admin features.
+The models run in a Web Worker. Each model loads on demand and the browser caches public weights where storage is available. Visitors can switch to a quick result while the model loads. Quick results use local rules for text and canvas analysis for images, without downloading a model. Supabase credentials are only needed for usage history and admin features.
 
 ## License
 

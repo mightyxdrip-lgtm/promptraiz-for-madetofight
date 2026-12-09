@@ -1,10 +1,10 @@
 import type { AnalysisResult } from "./prompt-ai";
 
-const ACTION_VERBS = ["analyze", "create", "write", "explain", "generate", "build", "design", "fix", "improve", "summarize"];
+const ACTION_VERBS = ["analyze", "create", "write", "explain", "generate", "build", "design", "fix", "improve", "summarize", "draft", "rewrite", "translate", "compare", "review"];
 const PERSONA_KEYWORDS = ["you are", "act as", "as a", "expert", "professional", "specialist"];
 const CONTEXT_KEYWORDS = ["background", "context", "project", "goal", "purpose", "because", "situation"];
 const CONSTRAINT_KEYWORDS = ["don't", "avoid", "must", "limit", "only", "no", "negative", "requirement"];
-const TONE_KEYWORDS = ["tone", "style", "format", "markdown", "json", "bullet", "professional", "friendly", "concise"];
+const TONE_KEYWORDS = ["tone", "style", "format", "markdown", "json", "bullet", "professional", "friendly", "concise", "polite", "email", "table", "checklist"];
 
 export function scanPromptSecurity(prompt: string): { securityScore: number; warnings: string[]; isSecure: boolean } {
   const warnings: string[] = [];
@@ -48,9 +48,9 @@ export function heuristicAnalyze(prompt: string): AnalysisResult {
   const lowerPrompt = prompt.toLowerCase();
   
   const clarity = ACTION_VERBS.some(v => lowerPrompt.includes(v)) ? 8 + Math.min(2, prompt.split(' ').length / 20) : 4;
-  const persona = PERSONA_KEYWORDS.some(k => lowerPrompt.includes(k)) ? 9 : 2;
-  const context = CONTEXT_KEYWORDS.some(k => lowerPrompt.includes(k)) || prompt.length > 150 ? 8 : 3;
-  const constraints = CONSTRAINT_KEYWORDS.some(k => lowerPrompt.includes(k)) ? 9 : 2;
+  const persona = PERSONA_KEYWORDS.some(k => lowerPrompt.includes(k)) ? 9 : 6;
+  const context = CONTEXT_KEYWORDS.some(k => lowerPrompt.includes(k)) || prompt.split(/\s+/).length >= 12 ? 8 : 3;
+  const constraints = CONSTRAINT_KEYWORDS.some(k => lowerPrompt.includes(k)) || /\b(?:under|within|at most|at least|maximum)\b|\b\d+\s+(?:words?|minutes?|paragraphs?|bullets?)\b/i.test(prompt) ? 9 : 3;
   const tone = TONE_KEYWORDS.some(k => lowerPrompt.includes(k)) ? 9 : 3;
 
   const criteria = {
@@ -66,17 +66,13 @@ export function heuristicAnalyze(prompt: string): AnalysisResult {
   const feedback: string[] = [];
   const missingElements: string[] = [];
 
-  if (criteria.persona < 5) {
-    missingElements.push("Expert Persona definition");
-    feedback.push("Assign a specific role to the AI to improve response quality.");
-  }
   if (criteria.context < 5) {
     missingElements.push("Detailed background context");
     feedback.push("Provide more information about why you are asking this.");
   }
   if (criteria.constraints < 5) {
-    missingElements.push("Explicit negative constraints");
-    feedback.push("Tell the AI what NOT to do to avoid unwanted output.");
+    missingElements.push("Constraints or success criteria");
+    feedback.push("Add a limit or requirement if it affects the result.");
   }
   if (criteria.tone < 5) {
     missingElements.push("Specific output format or tone");

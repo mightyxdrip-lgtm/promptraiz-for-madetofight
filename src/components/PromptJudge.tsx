@@ -1,7 +1,8 @@
 import Terms from './Terms';
 import React, { useState, useEffect, useMemo } from 'react';
-import { motion, AnimatePresence, useMotionValue, useSpring, useTransform } from 'motion/react';
+import { motion, AnimatePresence, useMotionValue, useSpring, useTransform, useReducedMotion } from 'motion/react';
 import { analyzePrompt, optimizePrompt, imageToPrompt, enhancePrompt, AnalysisResult, OptimizationResult, ImageToPromptResult, EnhancementResult } from '@/src/lib/prompt-ai';
+import { compactDevice } from '@/src/lib/browser-model';
 import { scanPromptSecurity } from '@/src/lib/heuristics';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -169,6 +170,10 @@ export default function PromptJudge() {
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const modelRun = React.useRef<AbortController | null>(null);
+  const [compact] = useState(compactDevice);
+  const reducedMotion = useReducedMotion();
+  const animateBackground = !compact && !reducedMotion;
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [optimizedResult, setOptimizedResult] = useState<OptimizationResult | null>(null);
   const [originalPromptAtOptimization, setOriginalPromptAtOptimization] = useState('');
@@ -219,6 +224,7 @@ export default function PromptJudge() {
   );
 
   useEffect(() => {
+    if (!animateBackground) return;
     const handleMouseMove = (e: MouseEvent) => {
       mouseX.set(e.clientX);
       mouseY.set(e.clientY);
@@ -239,7 +245,7 @@ export default function PromptJudge() {
       window.removeEventListener('blur', hideCursor);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [mouseX, mouseY]);
+  }, [animateBackground, mouseX, mouseY]);
 
   useEffect(() => {
     const root = window.document.documentElement;
@@ -257,9 +263,21 @@ export default function PromptJudge() {
 
   const busy = isAnalyzing || isOptimizing || isEnhancing || isGeneratingFromImage;
   const reportModelStatus = (message: string) => {
-    if (message.startsWith('Showing basic results.')) setNotice(message);
+    if (message === 'Showing a quick result.') setNotice(message);
     else setStatus(message);
   };
+
+  function startModelRun() {
+    setNotice(null);
+    const controller = new AbortController();
+    modelRun.current = controller;
+    return controller.signal;
+  }
+
+  function finishModelRun() {
+    modelRun.current = null;
+    setStatus(null);
+  }
 
   const handleAnalyze = async () => {
     if (busy) return;
@@ -294,12 +312,12 @@ export default function PromptJudge() {
     }
 
     if (!trimmedPrompt && attachedFiles.length === 0) return;
-    setNotice(null);
+    const signal = startModelRun();
     setIsAnalyzing(true);
     setOptimizedResult(null);
     setStatus("Running security check...");
     try {
-      const data = await analyzePrompt(fullContext, reportModelStatus);
+      const data = await analyzePrompt(fullContext, reportModelStatus, signal);
       
       if (data.policyViolation) {
         setErrorDialog({
@@ -317,13 +335,13 @@ export default function PromptJudge() {
       console.error('Analysis failed:', error);
     } finally {
       setIsAnalyzing(false);
-      setStatus(null);
+      finishModelRun();
     }
   };
 
   const handleOptimize = async () => {
     if (busy || (!prompt.trim() && attachedFiles.length === 0) || !result) return;
-    setNotice(null);
+    const signal = startModelRun();
     setIsOptimizing(true);
     setOriginalPromptAtOptimization(prompt);
     setStatus("Optimizing prompt structure...");
@@ -333,31 +351,31 @@ export default function PromptJudge() {
       : prompt;
 
     try {
-      const optimized = await optimizePrompt(fullContext, result, reportModelStatus);
+      const optimized = await optimizePrompt(fullContext, result, reportModelStatus, signal);
       setOptimizedResult(optimized);
     } catch (error) {
       console.error('Optimization failed:', error);
     } finally {
       setIsOptimizing(false);
-      setStatus(null);
+      finishModelRun();
     }
   };
 
   const handleEnhance = async () => {
     const trimmed = enhanceInput.trim();
     if (busy || !trimmed) return;
-    setNotice(null);
+    const signal = startModelRun();
     setIsEnhancing(true);
     setEnhancementResult(null);
     setStatus("Enhancing prompt...");
     try {
-      const result = await enhancePrompt(trimmed, reportModelStatus);
+      const result = await enhancePrompt(trimmed, reportModelStatus, signal);
       setEnhancementResult(result);
     } catch (error) {
       console.error('Enhancement failed:', error);
     } finally {
       setIsEnhancing(false);
-      setStatus(null);
+      finishModelRun();
     }
   };
 
@@ -495,10 +513,10 @@ export default function PromptJudge() {
 
   const handleImageToPrompt = async () => {
     if (busy || !selectedImage) return;
-    setNotice(null);
+    const signal = startModelRun();
     setIsGeneratingFromImage(true);
     try {
-      const result = await imageToPrompt(selectedImage.base64, selectedImage.mimeType, reportModelStatus);
+      const result = await imageToPrompt(selectedImage.base64, selectedImage.mimeType, reportModelStatus, signal);
       
       if (result.policyViolation) {
         setErrorDialog({
@@ -523,7 +541,7 @@ export default function PromptJudge() {
       });
     } finally {
       setIsGeneratingFromImage(false);
-      setStatus(null);
+      finishModelRun();
     }
   };
 
@@ -533,10 +551,10 @@ export default function PromptJudge() {
 
   return (
     <TooltipProvider>
-      <div className="prompt-workspace min-h-screen relative overflow-hidden cursor-none">
+      <div className={cn("prompt-workspace min-h-screen relative overflow-hidden", animateBackground && "md:cursor-none")}>
         {/* Custom Cursor Follower with Motion Blur Trail */}
         {cursorVisible && <>
-        <GlitchPixels />
+        {!busy && <GlitchPixels />}
         
         {/* Trail Layers (Optimized Motion Blur) */}
         {trailLayers.map((trail, i) => (
@@ -605,7 +623,7 @@ export default function PromptJudge() {
 
         <div className="noise" />
         {/* Cinematic 8K Video Background */}
-        <div className="absolute top-0 left-0 w-full h-screen overflow-hidden z-0">
+        <div className="absolute top-0 left-0 w-full h-screen overflow-hidden z-0 bg-[radial-gradient(ellipse_at_top,rgba(var(--primary-rgb),0.13),transparent_65%)]">
           {/* Interactive Spotlight (Optimized) */}
           <motion.div
             className="absolute inset-0 z-10 pointer-events-none opacity-40"
@@ -619,7 +637,7 @@ export default function PromptJudge() {
           <div className="absolute inset-0 opacity-[0.03] pointer-events-none z-20" style={{ backgroundImage: 'radial-gradient(circle, #fff 1px, transparent 1px)', backgroundSize: '30px 30px' }} />
           {/* Scanlines */}
           <div className="absolute inset-0 opacity-[0.02] pointer-events-none z-20 bg-[linear-gradient(rgba(18,16,16,0)_50%,rgba(0,0,0,0.25)_50%),linear-gradient(90deg,rgba(255,0,0,0.06),rgba(0,255,0,0.02),rgba(0,0,255,0.06))] bg-[length:100%_2px,3px_100%] animate-pulse" />
-          <motion.video
+          {animateBackground && !busy && <motion.video
             autoPlay
             loop
             muted
@@ -638,7 +656,7 @@ export default function PromptJudge() {
             }}
           >
             <source src="https://cdn.pixabay.com/video/2023/11/04/187761-881223945_large.mp4" type="video/mp4" />
-          </motion.video>
+          </motion.video>}
         </div>
 
         <div className="max-w-5xl mx-auto px-6 py-12 space-y-12 relative z-20">
@@ -726,11 +744,16 @@ export default function PromptJudge() {
           </div>
 
           <p className="mb-5 text-center text-xs text-muted-foreground">
-            AI runs on your device. First use downloads about {activeTab === 'image' ? '220 MB for images' : '365 MB for text'}, plus a shared runtime.
+            AI runs on your device. Your first result may take a little longer.
           </p>
-          <p role="status" className={cn("text-center text-sm text-muted-foreground", notice || (busy && status) ? "mb-5" : "sr-only")}>
-            {busy ? status : notice}
-          </p>
+          {(notice || busy) && (
+            <div className="mb-5 flex flex-wrap items-center justify-center gap-2 text-center text-sm text-muted-foreground">
+              <p role="status">{busy ? status : notice}</p>
+              {busy && !isOptimizing && (
+                <Button variant="ghost" size="sm" onClick={() => modelRun.current?.abort()}>Use quick result</Button>
+              )}
+            </div>
+          )}
 
           <Tabs value={activeTab} className="w-full">
             <TabsContent value="audit">
@@ -1056,7 +1079,7 @@ export default function PromptJudge() {
                             <Button 
                               onClick={handleImageToPrompt}
                               disabled={busy}
-                              className="bg-primary text-primary-foreground hover:bg-primary/90 px-12 py-7 rounded-full text-lg font-medium shadow-lg shadow-primary/20 transition-all hover:scale-105 active:scale-95 disabled:opacity-50"
+                              className="bg-primary text-primary-foreground hover:bg-primary/90 px-5 sm:px-12 py-7 rounded-full text-base sm:text-lg font-medium shadow-lg shadow-primary/20 transition-all hover:scale-105 active:scale-95 disabled:opacity-50"
                             >
                               {isGeneratingFromImage ? (
                                 <>
@@ -1425,7 +1448,7 @@ export default function PromptJudge() {
                   </div>
                   <div className="space-y-4">
                     <div className="flex justify-between text-[10px] font-mono text-primary/60 uppercase tracking-widest">
-                      <span>Reconstructing</span>
+                      <span>{status || "Optimizing on your device…"}</span>
                       <motion.span
                         animate={{ opacity: [0, 1, 0] }}
                         transition={{ duration: 1.5, repeat: Infinity }}
@@ -1441,9 +1464,7 @@ export default function PromptJudge() {
                         className="h-full bg-primary rich-glow"
                       />
                     </div>
-                    <p className="text-foreground/60 text-[10px] font-mono italic">
-                      {status || "Optimizing on your device…"}
-                    </p>
+                    <Button variant="ghost" size="sm" onClick={() => modelRun.current?.abort()}>Use quick result</Button>
                   </div>
                 </div>
               ) : (
