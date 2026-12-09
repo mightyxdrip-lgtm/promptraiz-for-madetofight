@@ -1,11 +1,3 @@
-import type { AnalysisResult } from "./prompt-ai";
-
-const ACTION_VERBS = ["analyze", "create", "write", "explain", "generate", "build", "design", "fix", "improve", "summarize", "draft", "rewrite", "translate", "compare", "review"];
-const PERSONA_KEYWORDS = ["you are", "act as", "as a", "expert", "professional", "specialist"];
-const CONTEXT_KEYWORDS = ["background", "context", "project", "goal", "purpose", "because", "situation"];
-const CONSTRAINT_KEYWORDS = ["don't", "avoid", "must", "limit", "only", "no", "negative", "requirement"];
-const TONE_KEYWORDS = ["tone", "style", "format", "markdown", "json", "bullet", "professional", "friendly", "concise", "polite", "email", "table", "checklist"];
-
 export function scanPromptSecurity(prompt: string): { securityScore: number; warnings: string[]; isSecure: boolean } {
   const warnings: string[] = [];
   let score = 100;
@@ -44,70 +36,7 @@ export function scanPromptSecurity(prompt: string): { securityScore: number; war
   };
 }
 
-export function heuristicAnalyze(prompt: string): AnalysisResult {
-  const lowerPrompt = prompt.toLowerCase();
-  
-  const clarity = ACTION_VERBS.some(v => lowerPrompt.includes(v)) ? 8 + Math.min(2, prompt.split(' ').length / 20) : 4;
-  const persona = PERSONA_KEYWORDS.some(k => lowerPrompt.includes(k)) ? 9 : 6;
-  const context = CONTEXT_KEYWORDS.some(k => lowerPrompt.includes(k)) || prompt.split(/\s+/).length >= 12 ? 8 : 3;
-  const constraints = CONSTRAINT_KEYWORDS.some(k => lowerPrompt.includes(k)) || /\b(?:under|within|at most|at least|maximum)\b|\b\d+\s+(?:words?|minutes?|paragraphs?|bullets?)\b/i.test(prompt) ? 9 : 3;
-  const tone = TONE_KEYWORDS.some(k => lowerPrompt.includes(k)) ? 9 : 3;
-
-  const criteria = {
-    clarity: Math.round(clarity),
-    persona: Math.round(persona),
-    context: Math.round(context),
-    constraints: Math.round(constraints),
-    tone: Math.round(tone)
-  };
-
-  const overallScore = Math.round((criteria.clarity + criteria.persona + criteria.context + criteria.constraints + criteria.tone) * 2);
-
-  const feedback: string[] = [];
-  const missingElements: string[] = [];
-
-  if (criteria.context < 5) {
-    missingElements.push("Detailed background context");
-    feedback.push("Provide more information about why you are asking this.");
-  }
-  if (criteria.constraints < 5) {
-    missingElements.push("Constraints or success criteria");
-    feedback.push("Add a limit or requirement if it affects the result.");
-  }
-  if (criteria.tone < 5) {
-    missingElements.push("Specific output format or tone");
-    feedback.push("Define how the response should look (e.g., Markdown, JSON).");
-  }
-
-  if (feedback.length === 0) {
-    feedback.push("This prompt is exceptionally well-structured.");
-  }
-
-  return {
-    overallScore,
-    policyViolation: false,
-    criteria,
-    feedback,
-    missingElements,
-    security: scanPromptSecurity(prompt)
-  };
-}
-
-export function heuristicOptimize(prompt: string, analysis: AnalysisResult): string {
-  const sections = [prompt.trim()];
-  if (analysis.criteria.context < 5) {
-    sections.push("### Context\n<Add any background or source material needed to complete the task.>");
-  }
-  if (analysis.criteria.constraints < 5) {
-    sections.push("### Requirements\n<Specify any limits or requirements the response must follow.>");
-  }
-  if (analysis.criteria.tone < 5) {
-    sections.push("### Output\n<Specify the audience, tone, or format if they matter for this task.>");
-  }
-  return sections.join("\n\n");
-}
-
-export function heuristicImageToPrompt(base64: string, mimeType: string): Promise<{
+export function inspectImage(preview: string): Promise<{
   generatedPrompt: string;
   visualAnalysis: string[];
   style: string;
@@ -115,16 +44,16 @@ export function heuristicImageToPrompt(base64: string, mimeType: string): Promis
   colorPalette: string[];
   confidence: string;
 }> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
       const canvas = document.createElement("canvas");
       const SIZE = 64;
       canvas.width = SIZE;
       canvas.height = SIZE;
-      const ctx = canvas.getContext("2d");
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
       if (!ctx) {
-        resolve({ generatedPrompt: "Image analysis unavailable.", visualAnalysis: [], style: "Unknown", lighting: "Unknown", colorPalette: [], confidence: "Low" });
+        reject(new Error("Canvas is unavailable."));
         return;
       }
       ctx.drawImage(img, 0, 0, SIZE, SIZE);
@@ -134,6 +63,8 @@ export function heuristicImageToPrompt(base64: string, mimeType: string): Promis
       const ratio = origW / origH;
       const isPortrait = origH > origW;
       const orientation = isPortrait ? "portrait" : ratio > 1.7 ? "ultra-wide landscape" : ratio > 1.2 ? "landscape" : "square";
+
+      const imageData = ctx.getImageData(0, 0, SIZE, SIZE);
 
       // Grid sample 8x8
       const GRID = 8;
@@ -147,8 +78,8 @@ export function heuristicImageToPrompt(base64: string, mimeType: string): Promis
         for (let gx = 0; gx < GRID; gx++) {
           const cx = Math.floor(gx * cellW + cellW / 2);
           const cy = Math.floor(gy * cellH + cellH / 2);
-          const [r, g, b] = ctx.getImageData(cx, cy, 1, 1).data;
-          const name = rgbToColorName(r, g, b);
+          const offset = (cy * SIZE + cx) * 4;
+          const name = rgbToColorName(imageData.data[offset], imageData.data[offset + 1], imageData.data[offset + 2]);
           gridColors[gy][gx] = name;
 
           if (gy < 3) regionColors.top.push(name);
@@ -160,10 +91,7 @@ export function heuristicImageToPrompt(base64: string, mimeType: string): Promis
       }
 
       // Brightness analysis
-      const imageData = ctx.getImageData(0, 0, SIZE, SIZE);
       let totalBrightness = 0;
-      let darkPixels = 0;
-      let brightPixels = 0;
       let totalSaturation = 0;
       const brightnessGrid: number[][] = [];
 
@@ -177,8 +105,6 @@ export function heuristicImageToPrompt(base64: string, mimeType: string): Promis
           const brightness = (r * 0.299 + g * 0.587 + b * 0.114) / 255;
           totalBrightness += brightness;
           brightnessGrid[y][x] = brightness;
-          if (brightness < 0.2) darkPixels++;
-          if (brightness > 0.8) brightPixels++;
           const max = Math.max(r, g, b) / 255;
           const min = Math.min(r, g, b) / 255;
           totalSaturation += max === 0 ? 0 : (max - min) / max;
@@ -187,8 +113,6 @@ export function heuristicImageToPrompt(base64: string, mimeType: string): Promis
 
       const avgBrightness = totalBrightness / (SIZE * SIZE);
       const avgSaturation = totalSaturation / (SIZE * SIZE);
-      const darknessRatio = darkPixels / (SIZE * SIZE);
-      const brightnessRatio = brightPixels / (SIZE * SIZE);
 
       // Edge detection (Sobel-like)
       let edgeCount = 0;
@@ -250,49 +174,25 @@ export function heuristicImageToPrompt(base64: string, mimeType: string): Promis
       // Saturation description
       const saturationDesc = avgSaturation > 0.5 ? "vibrant/saturated" : avgSaturation > 0.25 ? "moderate saturation" : "desaturated/muted";
 
-      // Style detection
-      const styleHints: string[] = [];
-      if (edgeDensity > 0.18 && avgSaturation > 0.4) styleHints.push("digital illustration");
-      if (edgeDensity < 0.06 && avgSaturation < 0.2) styleHints.push("minimalist/flat design");
-      if (avgBrightness < 0.25 && darknessRatio > 0.6) styleHints.push("dark/dramatic");
-      if (avgBrightness > 0.7 && brightnessRatio > 0.3) styleHints.push("bright/airy");
-      if (avgSaturation > 0.6) styleHints.push("vivid/saturated colors");
-      if (edgeDensity > 0.12) styleHints.push("detailed/complex");
-      if (styleHints.length === 0) styleHints.push("photographic");
-
-      // Build the visual fingerprint description
-      const fingerprint = [
-        `${orientation} image (${origW}x${origH})`,
-        `Complexity: ${complexity} (edge density: ${(edgeDensity * 100).toFixed(1)}%)`,
-        `Colors: ${dominantColors.join(", ")}`,
-        `Top area: ${topColor || "mixed"}, Middle: ${midColor || "mixed"}, Bottom: ${botColor || "mixed"}`,
-        `Brightness: ${(avgBrightness * 100).toFixed(0)}% avg (${darknessRatio > 0.4 ? "predominantly dark" : brightnessRatio > 0.4 ? "predominantly bright" : "mixed"})`,
-        `Saturation: ${saturationDesc} (${(avgSaturation * 100).toFixed(0)}%)`,
-        `Color temperature: ${temperature}`,
-        `Lighting: ${lighting}`,
-        `Style indicators: ${styleHints.join(", ")}`,
-      ].join("\n");
+      const visualAnalysis = [
+        `${orientation} composition, ${origW} × ${origH} pixels`,
+        `Dominant colors: ${dominantColors.join(", ")}`,
+        `Top: ${topColor}. Center: ${midColor}. Bottom: ${botColor}.`,
+        `${lighting}, ${saturationDesc}, ${temperature}`,
+        `Visible detail: ${complexity}`,
+      ];
 
       resolve({
-        generatedPrompt: fingerprint,
-        visualAnalysis: fingerprint.split("\n"),
-        style: styleHints.join(", "),
+        generatedPrompt: `Create a ${orientation} image of [describe the main subject]. Use a palette of ${dominantColors.join(", ")} with ${topColor} toward the top, ${midColor} through the center, and ${botColor} toward the bottom. Use ${lighting} and ${saturationDesc} colors.`,
+        visualAnalysis,
+        style: complexity,
         lighting,
         colorPalette: dominantColors,
         confidence: "Low",
       });
     };
-    img.onerror = () => {
-      resolve({
-        generatedPrompt: "A professional digital image.",
-        visualAnalysis: ["Could not analyze image"],
-        style: "Unknown",
-        lighting: "Unknown",
-        colorPalette: [],
-        confidence: "Low",
-      });
-    };
-    img.src = `data:${mimeType};base64,${base64}`;
+    img.onerror = () => reject(new Error("Could not decode the image."));
+    img.src = preview;
   });
 }
 

@@ -14,26 +14,25 @@ Premium AI prompt judge, optimizer, and enhancer. Built for MadeToFight.
 - **Prompt Recipes** — Persona, Chain of Thought, Few-Shot, Step-by-Step templates
 - **Security Scanner** — Detects injection attacks, jailbreaks, and malicious prompts
 - **Drag & Drop** — Drop files anywhere (images → Image-to-Prompt, text → attach as context)
-- **Custom Cursor** — Animated cursor trail with motion blur
+- **Custom Cursor** — Simple desktop cursor that hides on pointer exit
 
 ## Tech Stack
 
 - React 19 + TypeScript
 - Tailwind CSS 4
 - Framer Motion (motion/react)
-- WebLLM and Transformers.js (on-device text and vision)
+- Local prompt rules and optional Transformers.js image captioning
 - Vite
 
 ## Setup
 
 Run `npm install` and `npm run dev`, then open http://localhost:3000. The public tools require no API key or hosted inference service.
 
-## Browser models
+## On-device tools
 
-- **Text:** WebLLM runs Qwen3.5 0.8B on capable desktops and Qwen2.5 0.5B on phones and lower memory browsers. It uses quantized weights and constrains the audit response to the expected JSON fields.
-- **Images:** Transformers.js runs Florence-2 using WebGPU when available. Desktop browsers can fall back to WebAssembly.
+Text audit, optimize, and enhance use fast local rules. The editor checks for missing information and adds task-specific guidance for common requests. The score is an estimate of how well the draft covers those checks.
 
-The models run in a Web Worker. Each model loads on demand and the browser caches public weights where storage is available. Visitors can switch to a quick result while the model loads. Quick results use local rules for text and canvas analysis for images, without downloading a model. Supabase credentials are only needed for usage history and admin features.
+Image-to-Prompt can build a visual prompt from colors and composition immediately. The optional AI caption loads Florence-2 via WebGPU in a worker and releases it when finished or canceled. Supabase credentials are only needed for usage history and admin features.
 
 ## License
 
