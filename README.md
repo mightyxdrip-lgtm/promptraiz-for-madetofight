@@ -10,7 +10,7 @@ Premium AI prompt judge, optimizer, and enhancer. Built for MadeToFight.
 
 - **Audit & Optimize** — Score prompts 0-100, get detailed feedback, and auto-optimize
 - **Enhance** — Transform rough prompts into production-grade instructions
-- **Image-to-Prompt** — Reverse-engineer images into AI generation prompts (vision AI + canvas fingerprint)
+- **Image-to-Prompt** — Reverse-engineer images into AI generation prompts (on-device vision AI and color analysis)
 - **Prompt Recipes** — Persona, Chain of Thought, Few-Shot, Step-by-Step templates
 - **Security Scanner** — Detects injection attacks, jailbreaks, and malicious prompts
 - **Drag & Drop** — Drop files anywhere (images → Image-to-Prompt, text → attach as context)
@@ -21,39 +21,19 @@ Premium AI prompt judge, optimizer, and enhancer. Built for MadeToFight.
 - React 19 + TypeScript
 - Tailwind CSS 4
 - Framer Motion (motion/react)
-- Groq API (text + vision models, proxied through a Vercel Function)
+- Transformers.js and ONNX Runtime Web (on-device text and vision)
 - Vite
 
 ## Setup
 
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
+Run `npm install` and `npm run dev`, then open http://localhost:3000. The public tools require no API key or hosted inference service.
 
-2. Get an API key from [Groq](https://console.groq.com/keys)
+## Browser models
 
-3. Create `.env.local`:
-   ```
-   GROQ_API_KEY=gsk_your-key-here
-   ```
+- Text audit, optimize and enhance use [SmolLM2-360M-Instruct](https://huggingface.co/onnx-community/SmolLM2-360M-Instruct-ONNX) (about 365 MB).
+- Image-to-Prompt uses [Florence-2-base-ft](https://huggingface.co/onnx-community/Florence-2-base-ft) (about 220 MB).
 
-4. Run:
-   ```bash
-   npm run dev
-   ```
-
-5. Open http://localhost:3000
-
-## Models Used
-
-| Feature | Model |
-|---------|-------|
-| Text (Audit/Enhance) | `openai/gpt-oss-120b` |
-| Vision (Image-to-Prompt) | `qwen/qwen3.6-27b` |
-| Fallback | Canvas fingerprint + text model |
-
-The browser calls `/api/ai`; the Groq key is read only by the serverless function and is never bundled into client JavaScript.
+The models run in a Web Worker via WebAssembly. Public weights are downloaded on first use and cached by the browser when storage is available. If the device model is unavailable or cannot handle an input, the site shows a basic local result. Supabase credentials are only needed for the optional usage history and admin features.
 
 ## License
 

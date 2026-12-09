@@ -1,4 +1,4 @@
-import { AnalysisResult } from "./gemini";
+import type { AnalysisResult } from "./prompt-ai";
 
 const ACTION_VERBS = ["analyze", "create", "write", "explain", "generate", "build", "design", "fix", "improve", "summarize"];
 const PERSONA_KEYWORDS = ["you are", "act as", "as a", "expert", "professional", "specialist"];
@@ -98,28 +98,17 @@ export function heuristicAnalyze(prompt: string): AnalysisResult {
 }
 
 export function heuristicOptimize(prompt: string, analysis: AnalysisResult): string {
-  let optimized = "";
-  
-  // Persona
-  if (analysis.criteria.persona < 7) {
-    optimized += "Act as an elite expert and professional consultant in this field. ";
+  const sections = [prompt.trim()];
+  if (analysis.criteria.context < 5) {
+    sections.push("### Context\n<Add any background or source material needed to complete the task.>");
   }
-  
-  // Task
-  optimized += `Your primary objective is to: ${prompt.trim()}\n\n`;
-  
-  // Context
-  if (analysis.criteria.context < 7) {
-    optimized += "### Context\nThis task is part of a high-stakes project requiring precision and professional-grade output. The goal is to achieve the most accurate and useful result possible.\n\n";
+  if (analysis.criteria.constraints < 5) {
+    sections.push("### Requirements\n<Specify any limits or requirements the response must follow.>");
   }
-  
-  // Constraints
-  optimized += "### Constraints\n- Provide a comprehensive and accurate response.\n- Avoid generic or filler content.\n- Ensure all technical details are verified.\n- Maintain a professional and authoritative tone throughout.\n\n";
-  
-  // Format
-  optimized += "### Output Format\nPlease provide the response in a clear, structured Markdown format using appropriate headers and bullet points for readability.";
-
-  return optimized;
+  if (analysis.criteria.tone < 5) {
+    sections.push("### Output\n<Specify the audience, tone, or format if they matter for this task.>");
+  }
+  return sections.join("\n\n");
 }
 
 export function heuristicImageToPrompt(base64: string, mimeType: string): Promise<{
@@ -137,7 +126,11 @@ export function heuristicImageToPrompt(base64: string, mimeType: string): Promis
       const SIZE = 64;
       canvas.width = SIZE;
       canvas.height = SIZE;
-      const ctx = canvas.getContext("2d")!;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve({ generatedPrompt: "Image analysis unavailable.", visualAnalysis: [], style: "Unknown", lighting: "Unknown", colorPalette: [], confidence: "Low" });
+        return;
+      }
       ctx.drawImage(img, 0, 0, SIZE, SIZE);
       const { width: origW, height: origH } = img;
 
@@ -290,9 +283,8 @@ export function heuristicImageToPrompt(base64: string, mimeType: string): Promis
         style: styleHints.join(", "),
         lighting,
         colorPalette: dominantColors,
-        confidence: "High",
-        _fingerprint: fingerprint,
-      } as any);
+        confidence: "Low",
+      });
     };
     img.onerror = () => {
       resolve({

@@ -1,7 +1,7 @@
 import Terms from './Terms';
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence, useMotionValue, useSpring, useTransform } from 'motion/react';
-import { analyzePrompt, optimizePrompt, imageToPrompt, enhancePrompt, AnalysisResult, OptimizationResult, SecurityResult, ImageToPromptResult, EnhancementResult } from '@/src/lib/gemini';
+import { analyzePrompt, optimizePrompt, imageToPrompt, enhancePrompt, AnalysisResult, OptimizationResult, ImageToPromptResult, EnhancementResult } from '@/src/lib/prompt-ai';
 import { scanPromptSecurity } from '@/src/lib/heuristics';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -168,6 +168,7 @@ export default function PromptJudge() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [optimizedResult, setOptimizedResult] = useState<OptimizationResult | null>(null);
   const [originalPromptAtOptimization, setOriginalPromptAtOptimization] = useState('');
@@ -254,7 +255,14 @@ export default function PromptJudge() {
     });
   };
 
+  const busy = isAnalyzing || isOptimizing || isEnhancing || isGeneratingFromImage;
+  const reportModelStatus = (message: string) => {
+    if (message.startsWith('Showing basic results.')) setNotice(message);
+    else setStatus(message);
+  };
+
   const handleAnalyze = async () => {
+    if (busy) return;
     const trimmedPrompt = prompt.trim();
     
     // Combine prompt with file contents for analysis
@@ -286,11 +294,12 @@ export default function PromptJudge() {
     }
 
     if (!trimmedPrompt && attachedFiles.length === 0) return;
+    setNotice(null);
     setIsAnalyzing(true);
     setOptimizedResult(null);
     setStatus("Running security check...");
     try {
-      const data = await analyzePrompt(fullContext);
+      const data = await analyzePrompt(fullContext, reportModelStatus);
       
       if (data.policyViolation) {
         setErrorDialog({
@@ -313,7 +322,8 @@ export default function PromptJudge() {
   };
 
   const handleOptimize = async () => {
-    if ((!prompt.trim() && attachedFiles.length === 0) || !result) return;
+    if (busy || (!prompt.trim() && attachedFiles.length === 0) || !result) return;
+    setNotice(null);
     setIsOptimizing(true);
     setOriginalPromptAtOptimization(prompt);
     setStatus("Optimizing prompt structure...");
@@ -323,7 +333,7 @@ export default function PromptJudge() {
       : prompt;
 
     try {
-      const optimized = await optimizePrompt(fullContext, result);
+      const optimized = await optimizePrompt(fullContext, result, reportModelStatus);
       setOptimizedResult(optimized);
     } catch (error) {
       console.error('Optimization failed:', error);
@@ -335,12 +345,13 @@ export default function PromptJudge() {
 
   const handleEnhance = async () => {
     const trimmed = enhanceInput.trim();
-    if (!trimmed) return;
+    if (busy || !trimmed) return;
+    setNotice(null);
     setIsEnhancing(true);
     setEnhancementResult(null);
     setStatus("Enhancing prompt...");
     try {
-      const result = await enhancePrompt(trimmed);
+      const result = await enhancePrompt(trimmed, reportModelStatus);
       setEnhancementResult(result);
     } catch (error) {
       console.error('Enhancement failed:', error);
@@ -483,10 +494,11 @@ export default function PromptJudge() {
   };
 
   const handleImageToPrompt = async () => {
-    if (!selectedImage) return;
+    if (busy || !selectedImage) return;
+    setNotice(null);
     setIsGeneratingFromImage(true);
     try {
-      const result = await imageToPrompt(selectedImage.base64, selectedImage.mimeType);
+      const result = await imageToPrompt(selectedImage.base64, selectedImage.mimeType, reportModelStatus);
       
       if (result.policyViolation) {
         setErrorDialog({
@@ -506,11 +518,12 @@ export default function PromptJudge() {
       setErrorDialog({
         open: true,
         title: "Image Analysis Failed",
-        message: "The AI model could not process this image. It may not support image inputs or the image format is incompatible.",
-        solution: "Try a different image format (PNG, JPG, WEBP) or check your OpenRouter API key has access to vision-capable models."
+        message: "Your browser could not process this image.",
+        solution: "Try a smaller image in PNG, JPG, or WebP format."
       });
     } finally {
       setIsGeneratingFromImage(false);
+      setStatus(null);
     }
   };
 
@@ -684,6 +697,8 @@ export default function PromptJudge() {
           {/* Tabs Navigation */}
           <div className="flex justify-center mb-8">
             <Tabs value={activeTab} onValueChange={(val) => {
+              if (busy) return;
+              setNotice(null);
               setActiveTab(val);
               if (val === 'image') {
                 setImageToPromptResult(null);
@@ -694,21 +709,28 @@ export default function PromptJudge() {
               }
             }} className="w-full max-w-2xl">
               <TabsList className="grid w-full grid-cols-[1fr_.8fr_1.5fr] group-data-horizontal/tabs:h-auto min-h-11 bg-foreground/5 p-1 rounded-full border border-foreground/10 backdrop-blur-md">
-                <TabsTrigger value="audit" className="rounded-full data-active:bg-primary data-active:text-primary-foreground transition-all duration-300">
+                <TabsTrigger disabled={busy} value="audit" className="rounded-full data-active:bg-primary data-active:text-primary-foreground transition-all duration-300">
                   <Zap className="h-4 w-4 mr-2" />
                   Audit & Optimize
                 </TabsTrigger>
-                <TabsTrigger value="enhance" className="rounded-full data-active:bg-primary data-active:text-primary-foreground transition-all duration-300">
+                <TabsTrigger disabled={busy} value="enhance" className="rounded-full data-active:bg-primary data-active:text-primary-foreground transition-all duration-300">
                   <Wand2 className="h-4 w-4 mr-2" />
                   Enhance
                 </TabsTrigger>
-                <TabsTrigger value="image" className="rounded-full data-active:bg-primary data-active:text-primary-foreground transition-all duration-300">
+                <TabsTrigger disabled={busy} value="image" className="rounded-full data-active:bg-primary data-active:text-primary-foreground transition-all duration-300">
                   <ImageIcon className="h-4 w-4 mr-2" />
                   <span className="flex flex-col sm:flex-row sm:items-center sm:gap-1 leading-tight">Image-to-Prompt <span className="text-[10px] sm:text-xs font-normal">(Still in beta)</span></span>
                 </TabsTrigger>
               </TabsList>
             </Tabs>
           </div>
+
+          <p className="mb-5 text-center text-xs text-muted-foreground">
+            AI runs on your device. First use downloads about {activeTab === 'image' ? '220 MB for images' : '365 MB for text'}, plus a shared runtime.
+          </p>
+          <p role="status" className={cn("text-center text-sm text-muted-foreground", notice || (busy && status) ? "mb-5" : "sr-only")}>
+            {busy ? status : notice}
+          </p>
 
           <Tabs value={activeTab} className="w-full">
             <TabsContent value="audit">
@@ -820,13 +842,13 @@ export default function PromptJudge() {
                       <Magnetic>
                         <Button 
                           onClick={handleAnalyze} 
-                          disabled={isAnalyzing || (!prompt.trim() && attachedFiles.length === 0)}
+                          disabled={busy || (!prompt.trim() && attachedFiles.length === 0)}
                           className="bg-foreground text-background hover:bg-foreground/90 px-8 py-6 rounded-full text-md font-medium transition-all hover:scale-105 active:scale-95 disabled:opacity-50"
                         >
                           {isAnalyzing ? (
                             <>
                               <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                              {status || "Auditing..."}
+                              Auditing…
                             </>
                           ) : (
                             <>
@@ -877,13 +899,13 @@ export default function PromptJudge() {
                         <Magnetic>
                           <Button 
                             onClick={handleEnhance} 
-                            disabled={isEnhancing || !enhanceInput.trim()}
+                            disabled={busy || !enhanceInput.trim()}
                             className="bg-foreground text-background hover:bg-foreground/90 px-8 py-6 rounded-full text-md font-medium transition-all hover:scale-105 active:scale-95 disabled:opacity-50"
                           >
                           {isEnhancing ? (
                             <>
                               <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                              {status || "Enhancing..."}
+                              Enhancing…
                             </>
                           ) : (
                             <>
@@ -1033,13 +1055,13 @@ export default function PromptJudge() {
                           <div className="flex justify-center">
                             <Button 
                               onClick={handleImageToPrompt}
-                              disabled={isGeneratingFromImage}
+                              disabled={busy}
                               className="bg-primary text-primary-foreground hover:bg-primary/90 px-12 py-7 rounded-full text-lg font-medium shadow-lg shadow-primary/20 transition-all hover:scale-105 active:scale-95 disabled:opacity-50"
                             >
                               {isGeneratingFromImage ? (
                                 <>
                                   <Loader2 className="mr-2 h-6 w-6 animate-spin" />
-                                  Analyzing Visuals...
+                                  Analyzing…
                                 </>
                               ) : (
                                 <>
@@ -1420,7 +1442,7 @@ export default function PromptJudge() {
                       />
                     </div>
                     <p className="text-foreground/60 text-[10px] font-mono italic">
-                      Applying heuristic frameworks & persona injection...
+                      {status || "Optimizing on your device…"}
                     </p>
                   </div>
                 </div>
