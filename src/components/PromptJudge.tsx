@@ -967,6 +967,7 @@ export default function PromptJudge() {
                   <Card className="glass-card premium-border">
                     <CardHeader>
                       <CardTitle className="text-foreground/60 text-xs uppercase tracking-widest font-mono">Prompt Score</CardTitle>
+                      <CardDescription className="text-xs">{result.category} · Estimate</CardDescription>
                     </CardHeader>
                     <CardContent className="text-center pb-8 relative overflow-hidden">
                       <div className="absolute inset-0 bg-primary/5 blur-3xl rounded-full -translate-y-1/2" />
@@ -1088,11 +1089,11 @@ export default function PromptJudge() {
                   <Card className="glass-card border-red-500/20 premium-border">
                     <CardHeader className="flex flex-row items-center gap-2">
                       <ShieldAlert className="h-4 w-4 text-red-400" />
-                      <CardTitle className="text-red-400 text-xs uppercase tracking-widest font-mono">Missing Elements</CardTitle>
+                      <CardTitle className="text-red-400 text-xs uppercase tracking-widest font-mono">Details to add</CardTitle>
                     </CardHeader>
                     <CardContent>
                       <ul className="space-y-3">
-                        {result.missingElements.length === 0 && <li className="text-sm text-muted-foreground">No obvious gaps found.</li>}
+                        {result.missingElements.length === 0 && <li className="text-sm text-muted-foreground">No required details flagged for this task.</li>}
                         {result.missingElements.map((item, i) => (
                           <li key={i} className="text-foreground/70 text-sm flex items-start gap-2">
                             <span className="text-red-500/50 mt-1">•</span>
@@ -1106,7 +1107,7 @@ export default function PromptJudge() {
                   <Card className="glass-card border-emerald-500/20 premium-border">
                     <CardHeader className="flex flex-row items-center gap-2">
                       <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                      <CardTitle className="text-emerald-400 text-xs uppercase tracking-widest font-mono">Feedback</CardTitle>
+                      <CardTitle className="text-emerald-400 text-xs uppercase tracking-widest font-mono">What to improve</CardTitle>
                     </CardHeader>
                     <CardContent>
                       <ul className="space-y-3">
@@ -1133,6 +1134,8 @@ export default function PromptJudge() {
                 <Button onClick={handleOptimize} disabled={busy} className="rounded-full px-6 py-5">
                   <Wand2 className="h-4 w-4" /> Get Optimized Prompt
                 </Button>
+              ) : optimizedResult.optimizedPrompt === audit?.draft ? (
+                <p role="status" className="text-sm text-muted-foreground">No rewrite suggested. You can use the original prompt.</p>
               ) : (
             <div className="space-y-8">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">

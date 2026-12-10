@@ -6,6 +6,7 @@ import { proofreadDraft, type ProofreadResult, type SpellingEdit } from './proof
 
 export interface AnalysisResult {
   overallScore: number;
+  category: string;
   criteria: {
     clarity: number;
     context: number;

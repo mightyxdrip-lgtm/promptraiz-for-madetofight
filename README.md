@@ -30,7 +30,7 @@ Run `npm install` and `npm run dev`, then open http://localhost:3000. The public
 
 ## On-device tools
 
-Text audit, optimize, and enhance use local editing rules and an English dictionary loaded on demand in a worker. The editor applies clear spelling corrections and flags ambiguous words for review. The editor checks for missing information and adds task-specific guidance for common requests. The score is an estimate of how well the draft covers those checks.
+Text audit, optimize, and enhance use local editing rules and an English dictionary loaded on demand in a worker. The editor applies clear spelling corrections and flags ambiguous words for review. The editor checks the details that matter for the detected task, such as duration and framing for video prompts. Rewrites retain the original request and show which defaults were suggested. The score is an estimate of how well the draft covers those checks.
 
 Image-to-Prompt can build a visual prompt from colors and composition immediately. The optional AI caption loads Florence-2 via WebGPU in a worker and releases it when finished or canceled. Supabase credentials are only needed for usage history and admin features.
 
