@@ -2,6 +2,7 @@ import Terms from './Terms';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence, useMotionValue, useReducedMotion } from 'motion/react';
 import { analyzePrompt, optimizePrompt, imageToPrompt, enhancePrompt, AnalysisResult, OptimizationResult, ImageToPromptResult, EnhancementResult } from '@/src/lib/prompt-ai';
+import type { ProofreadResult } from '@/src/lib/proofread';
 import { scanPromptSecurity } from '@/src/lib/heuristics';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -78,7 +79,8 @@ export default function PromptJudge() {
   const modelRun = React.useRef<AbortController | null>(null);
   const reducedMotion = useReducedMotion();
   const customCursor = !reducedMotion && matchMedia('(hover: hover) and (pointer: fine) and (min-width: 768px)').matches;
-  const [audit, setAudit] = useState<{ draft: string; context: string; result: AnalysisResult } | null>(null);
+  const [audit, setAudit] = useState<{ draft: string; context: string; result: AnalysisResult; proofread: ProofreadResult } | null>(null);
+  const [checkingText, setCheckingText] = useState(false);
   const [optimizedResult, setOptimizedResult] = useState<OptimizationResult | null>(null);
   const [theme, setTheme] = useState<Theme>('dark');
   const [errorDialog, setErrorDialog] = useState<{ open: boolean; title: string; message: string; solution: string } | null>(null);
@@ -161,13 +163,13 @@ export default function PromptJudge() {
     });
   };
 
-  const busy = isGeneratingFromImage;
+  const busy = isGeneratingFromImage || checkingText;
   const attachedContext = React.useMemo(() => attachedFiles.length
     ? `[Attached Files Content]:\n${attachedFiles.map(file => `--- File: ${file.name} ---\n${file.content}`).join('\n\n')}`
     : '', [attachedFiles]);
   const result = audit?.draft === prompt.trim() && audit.context === attachedContext ? audit.result : null;
 
-  function handleAnalyze() {
+  async function handleAnalyze() {
     if (busy) return;
     const draft = prompt.trim();
     if (!draft && !attachedContext) return;
@@ -191,17 +193,28 @@ export default function PromptJudge() {
       return;
     }
     setOptimizedResult(null);
-    setAudit({ draft, context: attachedContext, result: analyzePrompt(draft, attachedContext) });
+    setCheckingText(true);
+    try {
+      const checked = await analyzePrompt(draft, attachedContext);
+      setAudit({ draft, context: attachedContext, ...checked });
+    } finally {
+      setCheckingText(false);
+    }
   }
 
   function handleOptimize() {
-    if (busy || !result) return;
-    setOptimizedResult(optimizePrompt(prompt.trim(), attachedContext));
+    if (busy || !result || !audit) return;
+    setOptimizedResult(optimizePrompt(audit.draft, audit.context, audit.proofread));
   }
 
-  function handleEnhance() {
+  async function handleEnhance() {
     if (busy || !enhanceInput.trim()) return;
-    setEnhancementResult(enhancePrompt(enhanceInput.trim()));
+    setCheckingText(true);
+    try {
+      setEnhancementResult(await enhancePrompt(enhanceInput.trim()));
+    } finally {
+      setCheckingText(false);
+    }
   }
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -479,12 +492,12 @@ export default function PromptJudge() {
           </div>
 
           <p className="mb-5 text-center text-xs text-muted-foreground">
-            {activeTab === 'image' ? 'Create a prompt from the image’s colors and composition.' : 'Instant prompt editing on your device.'}
+            {activeTab === 'image' ? 'Create a prompt from the image’s colors and composition.' : 'Check wording, spelling, and prompt clarity on your device.'}
           </p>
-          {(notice || status) && (
+          {(notice || status || checkingText) && (
             <div className="mb-5 flex flex-wrap items-center justify-center gap-2 text-center text-sm text-muted-foreground">
-              <p role="status">{status || notice}</p>
-              {busy && <Button variant="ghost" size="sm" onClick={() => modelRun.current?.abort()}>Cancel</Button>}
+              <p role="status">{checkingText ? 'Checking wording and spelling…' : status || notice}</p>
+              {isGeneratingFromImage && <Button variant="ghost" size="sm" onClick={() => modelRun.current?.abort()}>Cancel</Button>}
             </div>
           )}
 
@@ -560,6 +573,7 @@ export default function PromptJudge() {
                           attachedFiles.length > 0 && "pt-4"
                         )}
                         value={prompt}
+                        readOnly={checkingText}
                         onChange={(e) => setPrompt(e.target.value)}
                       />
                       
@@ -622,6 +636,7 @@ export default function PromptJudge() {
                         placeholder="Paste your rough prompt here to transform it into a production-grade prompt..."
                         className="min-h-[200px] bg-transparent border-none text-xl p-8 focus-visible:ring-0 resize-none placeholder:text-foreground/45 text-foreground/90 leading-relaxed"
                         value={enhanceInput}
+                        readOnly={checkingText}
                         onChange={(e) => { setEnhanceInput(e.target.value); setEnhancementResult(null); }}
                       />
                       <div className="absolute bottom-6 right-6">
@@ -693,6 +708,9 @@ export default function PromptJudge() {
                           <CardTitle className="text-foreground/60 text-xs uppercase tracking-widest font-mono">Improvements</CardTitle>
                         </CardHeader>
                         <CardContent className="space-y-4">
+                          {enhancementResult.improvements.length === 0 && (
+                            <p className="text-sm text-muted-foreground">No change suggested for this draft.</p>
+                          )}
                           {enhancementResult.improvements.map((point, idx) => (
                             <div key={idx} className="flex items-start gap-3 p-4 rounded-xl bg-foreground/5 border border-foreground/5">
                               <div className="mt-1">
@@ -1036,6 +1054,36 @@ export default function PromptJudge() {
 
               {/* Right Column: Feedback */}
               <div className="lg:col-span-2 space-y-8">
+                {(result.spellingEdits.length > 0 || result.spellingSuggestions.length > 0) && (
+                  <Card className="glass-card premium-border">
+                    <CardHeader>
+                      <CardTitle className="text-base">Spelling</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      {result.spellingEdits.length > 0 && (
+                        <div>
+                          <p className="mb-1 text-muted-foreground">Corrections in the rewrite</p>
+                          <ul className="space-y-1">
+                            {result.spellingEdits.map(({ original, replacement }) => (
+                              <li key={original}><s>{original}</s> <span aria-hidden="true">→</span> <strong>{replacement}</strong></li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {result.spellingSuggestions.length > 0 && (
+                        <div>
+                          <p className="mb-1 text-muted-foreground">Possible typos to review</p>
+                          <ul className="space-y-1">
+                            {result.spellingSuggestions.map(({ original, replacement }) => (
+                              <li key={original}>{original} <span aria-hidden="true">→</span> {replacement}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <Card className="glass-card border-red-500/20 premium-border">
                     <CardHeader className="flex flex-row items-center gap-2">
@@ -1139,6 +1187,9 @@ export default function PromptJudge() {
                 </CardHeader>
                 <CardContent className="p-6">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    {optimizedResult.logicBreakdown.length === 0 && (
+                      <p className="text-sm text-muted-foreground">No change suggested for this draft.</p>
+                    )}
                     {optimizedResult.logicBreakdown.map((point, i) => (
                       <div key={i} className="flex items-start gap-3">
                         <div className="mt-1 w-1.5 h-1.5 rounded-full bg-primary rich-glow shrink-0" />

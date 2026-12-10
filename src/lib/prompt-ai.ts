@@ -2,6 +2,7 @@ import { runBrowserModel, type ModelStatus } from './browser-model';
 import { inspectImage, scanPromptSecurity } from './heuristics';
 import { auditDraft, rewriteDraft } from './prompt-editor';
 import { recordUsage } from './usage';
+import { proofreadDraft, type ProofreadResult, type SpellingEdit } from './proofread';
 
 export interface AnalysisResult {
   overallScore: number;
@@ -14,6 +15,8 @@ export interface AnalysisResult {
   };
   feedback: string[];
   missingElements: string[];
+  spellingEdits: SpellingEdit[];
+  spellingSuggestions: SpellingEdit[];
   security?: ReturnType<typeof scanPromptSecurity>;
 }
 
@@ -40,26 +43,29 @@ export interface ImageToPromptResult {
   mode: 'visual' | 'caption';
 }
 
-function recordText<T>(feature: string, draft: string, attachedContext: string, action: () => T): T {
+export async function analyzePrompt(draft: string, attachedContext = '') {
   const startedAt = performance.now();
-  const result = action();
-  recordUsage(feature, [draft, attachedContext].filter(Boolean).join('\n\n'), result, startedAt);
+  const proofread = await proofreadDraft(draft);
+  const result = auditDraft({ draft, attachedContext, proofread });
+  recordUsage('audit', [draft, attachedContext].filter(Boolean).join('\n\n'), result, startedAt);
+  return { result, proofread };
+}
+
+export function optimizePrompt(draft: string, attachedContext: string, proofread: ProofreadResult): OptimizationResult {
+  const startedAt = performance.now();
+  const { optimizedPrompt, logicBreakdown } = rewriteDraft({ draft, attachedContext, proofread });
+  const result = { optimizedPrompt, logicBreakdown };
+  recordUsage('optimize', [draft, attachedContext].filter(Boolean).join('\n\n'), result, startedAt);
   return result;
 }
 
-export function analyzePrompt(draft: string, attachedContext = '') {
-  return recordText('audit', draft, attachedContext, () => auditDraft({ draft, attachedContext }));
-}
-
-export function optimizePrompt(draft: string, attachedContext = ''): OptimizationResult {
-  return recordText('optimize', draft, attachedContext, () => rewriteDraft({ draft, attachedContext }));
-}
-
-export function enhancePrompt(draft: string): EnhancementResult {
-  return recordText('enhance', draft, '', () => {
-    const { optimizedPrompt, logicBreakdown, category } = rewriteDraft({ draft });
-    return { enhancedPrompt: optimizedPrompt, improvements: logicBreakdown, category };
-  });
+export async function enhancePrompt(draft: string): Promise<EnhancementResult> {
+  const startedAt = performance.now();
+  const proofread = await proofreadDraft(draft);
+  const { optimizedPrompt, logicBreakdown, category } = rewriteDraft({ draft, proofread });
+  const result = { enhancedPrompt: optimizedPrompt, improvements: logicBreakdown, category };
+  recordUsage('enhance', draft, result, startedAt);
+  return result;
 }
 
 export async function imageToPrompt(
