@@ -30,7 +30,9 @@ Run `npm install` and `npm run dev`, then open http://localhost:3000. The public
 
 ## On-device tools
 
-Text audit, optimize, and enhance use local editing rules and an English dictionary loaded on demand in a worker. The editor applies clear spelling corrections and flags ambiguous words for review. The editor checks the details that matter for the detected task, such as duration and framing for video prompts. Rewrites retain the original request and show which defaults were suggested. The score is an estimate of how well the draft covers those checks.
+Quick text audit, optimize, and enhance use local editing rules and an English dictionary loaded on demand in a worker. The editor applies clear spelling corrections and flags ambiguous words for review. The editor checks the details that matter for the detected task, such as duration and framing for video prompts. Rewrites retain the original request and show which defaults were suggested. The score is an estimate of how well the draft covers those checks.
+
+The optional AI editor uses [Qwen3.5 0.8B](https://huggingface.co/mlc-ai/Qwen3.5-0.8B-q4f16_1-MLC) and [WebLLM](https://github.com/mlc-ai/web-llm) in a worker on compatible devices. It loads on the first AI request, reuses browser-cached files, and releases the worker after a minute idle or when canceled.
 
 Image-to-Prompt can build a visual prompt from colors and composition immediately. The optional AI caption loads Florence-2 via WebGPU in a worker and releases it when finished or canceled. Supabase credentials are only needed for usage history and admin features.
 

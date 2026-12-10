@@ -2,6 +2,8 @@ import { runBrowserModel, type ModelStatus } from './browser-model';
 import { inspectImage, scanPromptSecurity } from './heuristics';
 import { auditDraft, rewriteDraft } from './prompt-editor';
 import { recordUsage } from './usage';
+import { editWithModel, type LocalEditor } from './local-text-editor';
+import { releaseIdleTextModel } from './text-model';
 import { proofreadDraft, type ProofreadResult, type SpellingEdit } from './proofread';
 
 export interface AnalysisResult {
@@ -24,6 +26,7 @@ export interface AnalysisResult {
 export interface OptimizationResult {
   optimizedPrompt: string;
   logicBreakdown: string[];
+  method?: 'ai' | 'quick';
 }
 
 export interface EnhancementResult {
@@ -52,19 +55,43 @@ export async function analyzePrompt(draft: string, attachedContext = '') {
   return { result, proofread };
 }
 
-export function optimizePrompt(draft: string, attachedContext: string, proofread: ProofreadResult): OptimizationResult {
+export async function optimizePrompt(draft: string, attachedContext: string, proofread: ProofreadResult, editor?: LocalEditor): Promise<OptimizationResult> {
   const startedAt = performance.now();
-  const { optimizedPrompt, logicBreakdown } = rewriteDraft({ draft, attachedContext, proofread });
-  const result = { optimizedPrompt, logicBreakdown };
+  const quick = rewriteDraft({ draft, attachedContext, proofread });
+  let result: OptimizationResult = { optimizedPrompt: quick.optimizedPrompt, logicBreakdown: quick.logicBreakdown };
+  if (editor) {
+    try {
+      const revised = await editWithModel(proofread.text, attachedContext, editor, quick.category);
+      result = {
+        optimizedPrompt: [revised, attachedContext && `Reference material:\n${attachedContext}`].filter(Boolean).join('\n\n'),
+        logicBreakdown: ['Rewrote the draft using the AI editor.'],
+        method: 'ai',
+      };
+    } catch (error) {
+      editor.signal.throwIfAborted();
+      console.warn('AI rewrite unavailable:', error);
+      result = { ...result, method: 'quick' };
+    }
+  }
   recordUsage('optimize', [draft, attachedContext].filter(Boolean).join('\n\n'), result, startedAt);
   return result;
 }
 
-export async function enhancePrompt(draft: string): Promise<EnhancementResult> {
+export async function enhancePrompt(draft: string, editor?: LocalEditor): Promise<EnhancementResult> {
   const startedAt = performance.now();
   const proofread = await proofreadDraft(draft);
-  const { optimizedPrompt, logicBreakdown, category } = rewriteDraft({ draft, proofread });
-  const result = { enhancedPrompt: optimizedPrompt, improvements: logicBreakdown, category };
+  const basic = rewriteDraft({ draft, proofread });
+  let result: EnhancementResult = { enhancedPrompt: basic.optimizedPrompt, improvements: basic.logicBreakdown, category: basic.category };
+  if (editor) {
+    try {
+      const rewrite = await editWithModel(proofread.text, '', editor, basic.category);
+      result = { enhancedPrompt: rewrite, improvements: ['Rewrote the draft using the AI editor.'], category: 'AI rewrite' };
+    } catch (error) {
+      editor.signal.throwIfAborted();
+      console.warn('AI rewrite unavailable:', error);
+      result = { ...result, category: 'Quick rewrite' };
+    }
+  }
   recordUsage('enhance', draft, result, startedAt);
   return result;
 }
@@ -78,6 +105,7 @@ export async function imageToPrompt(
   const visual = await inspectImage(preview);
   let result: ImageToPromptResult = { ...visual, mode: 'visual' };
   if (caption) {
+    releaseIdleTextModel();
     const description = await runBrowserModel(image, caption.onStatus, caption.signal);
     result = { ...visual, generatedPrompt: description, visualAnalysis: [description, ...visual.visualAnalysis], mode: 'caption' };
   }

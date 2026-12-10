@@ -2,6 +2,8 @@ import Terms from './Terms';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence, useMotionValue, useReducedMotion } from 'motion/react';
 import { analyzePrompt, optimizePrompt, imageToPrompt, enhancePrompt, AnalysisResult, OptimizationResult, ImageToPromptResult, EnhancementResult } from '@/src/lib/prompt-ai';
+import type { LocalEditor } from '@/src/lib/local-text-editor';
+import { releaseIdleTextModel } from '@/src/lib/text-model';
 import type { ProofreadResult } from '@/src/lib/proofread';
 import { scanPromptSecurity } from '@/src/lib/heuristics';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -80,6 +82,18 @@ export default function PromptJudge() {
   const reducedMotion = useReducedMotion();
   const customCursor = !reducedMotion && matchMedia('(hover: hover) and (pointer: fine) and (min-width: 768px)').matches;
   const [audit, setAudit] = useState<{ draft: string; context: string; result: AnalysisResult; proofread: ProofreadResult } | null>(null);
+  const [useAI, setUseAI] = useState(false);
+  const [gpuReady, setGpuReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    // Avoid starting the large desktop model from memory-constrained devices.
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    if (matchMedia('(pointer: coarse)').matches || (memory !== undefined && memory < 8)) return;
+    navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).then(adapter => {
+      if (active) setGpuReady(Boolean(adapter?.features.has('shader-f16') && !adapter.info?.isFallbackAdapter));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
   const [checkingText, setCheckingText] = useState(false);
   const [optimizedResult, setOptimizedResult] = useState<OptimizationResult | null>(null);
   const [theme, setTheme] = useState<Theme>('dark');
@@ -169,6 +183,27 @@ export default function PromptJudge() {
     : '', [attachedFiles]);
   const result = audit?.draft === prompt.trim() && audit.context === attachedContext ? audit.result : null;
 
+  async function runTextEdit(action: (editor?: LocalEditor) => Promise<void>) {
+    const controller = new AbortController();
+    modelRun.current = controller;
+    setNotice(null);
+    setCheckingText(true);
+    try {
+      await action(useAI ? { signal: controller.signal, onStatus: setStatus } : undefined);
+    } catch (error) {
+      if (controller.signal.aborted) {
+        setNotice('AI edit canceled.');
+      } else {
+        console.warn('Prompt editing failed:', error);
+        setNotice(useAI ? 'The AI editor could not finish. Switch to Quick edit to continue.' : 'Could not edit this prompt. Try again.');
+      }
+    } finally {
+      modelRun.current = null;
+      setStatus(null);
+      setCheckingText(false);
+    }
+  }
+
   async function handleAnalyze() {
     if (busy) return;
     const draft = prompt.trim();
@@ -192,29 +227,31 @@ export default function PromptJudge() {
       });
       return;
     }
+    setAudit(null);
     setOptimizedResult(null);
-    setCheckingText(true);
-    try {
+    await runTextEdit(async () => {
       const checked = await analyzePrompt(draft, attachedContext);
       setAudit({ draft, context: attachedContext, ...checked });
-    } finally {
-      setCheckingText(false);
-    }
+    });
   }
 
-  function handleOptimize() {
+  async function handleOptimize() {
     if (busy || !result || !audit) return;
-    setOptimizedResult(optimizePrompt(audit.draft, audit.context, audit.proofread));
+    await runTextEdit(async editor => {
+      const optimized = await optimizePrompt(audit.draft, audit.context, audit.proofread, editor);
+      setOptimizedResult(optimized);
+      if (optimized.method === 'quick') setNotice('AI edit couldn’t finish reliably. Showing a Quick edit instead.');
+    });
   }
 
   async function handleEnhance() {
     if (busy || !enhanceInput.trim()) return;
-    setCheckingText(true);
-    try {
-      setEnhancementResult(await enhancePrompt(enhanceInput.trim()));
-    } finally {
-      setCheckingText(false);
-    }
+    setEnhancementResult(null);
+    await runTextEdit(async editor => {
+      const enhanced = await enhancePrompt(enhanceInput.trim(), editor);
+      setEnhancementResult(enhanced);
+      if (enhanced.category === 'Quick rewrite') setNotice('AI edit couldn’t finish reliably. Showing a Quick edit instead.');
+    });
   }
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -473,6 +510,7 @@ export default function PromptJudge() {
               if (busy) return;
               setNotice(null);
               setActiveTab(val);
+              if (val === 'image') releaseIdleTextModel();
             }} className="w-full max-w-2xl">
               <TabsList className="grid w-full grid-cols-[1fr_.8fr_1.5fr] group-data-horizontal/tabs:h-auto min-h-11 bg-foreground/5 p-1 rounded-full border border-foreground/10 backdrop-blur-md">
                 <TabsTrigger disabled={busy} value="audit" className="rounded-full data-active:bg-primary data-active:text-primary-foreground transition-all duration-300">
@@ -494,10 +532,21 @@ export default function PromptJudge() {
           <p className="mb-5 text-center text-xs text-muted-foreground">
             {activeTab === 'image' ? 'Create a prompt from the image’s colors and composition.' : 'Check wording, spelling, and prompt clarity on your device.'}
           </p>
+          {activeTab !== 'image' && gpuReady && (
+            <div className="mb-5 flex flex-wrap items-center justify-center gap-2 text-sm">
+              <Button size="sm" variant={useAI ? 'outline' : 'secondary'} aria-pressed={!useAI} disabled={busy} onClick={() => { setUseAI(false); setNotice(null); setOptimizedResult(null); setEnhancementResult(null); releaseIdleTextModel(); }}>
+                Quick edit
+              </Button>
+              <Button size="sm" variant={useAI ? 'secondary' : 'outline'} aria-pressed={useAI} disabled={busy} onClick={() => { setUseAI(true); setNotice(null); setOptimizedResult(null); setEnhancementResult(null); }}>
+                <Sparkles className="h-4 w-4" /> AI edit
+              </Button>
+              {useAI && <span className="basis-full text-center text-xs text-muted-foreground">First use may take longer. The model runs on your device for Optimize and Enhance.</span>}
+            </div>
+          )}
           {(notice || status || checkingText) && (
             <div className="mb-5 flex flex-wrap items-center justify-center gap-2 text-center text-sm text-muted-foreground">
-              <p role="status">{checkingText ? 'Checking wording and spelling…' : status || notice}</p>
-              {isGeneratingFromImage && <Button variant="ghost" size="sm" onClick={() => modelRun.current?.abort()}>Cancel</Button>}
+              <p role="status">{status || (checkingText ? 'Checking wording and spelling…' : notice)}</p>
+              {(isGeneratingFromImage || (checkingText && useAI)) && <Button variant="ghost" size="sm" onClick={() => modelRun.current?.abort()}>Cancel</Button>}
             </div>
           )}
 

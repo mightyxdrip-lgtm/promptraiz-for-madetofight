@@ -16,7 +16,7 @@ type Gap = {
   addition?: string;
 };
 
-const action = /^(?:analy[sz]e|build|calculate|compare|compose|create|debug|describe|design|draft|edit|evaluate|explain|extract|find|fix|generate|give|implement|improve|list|locate|look for|make|outline|plan|produce|proofread|recap|recommend|redesign|refactor|review|rewrite|search for|show me|suggest|summari[sz]e|tell me|test|translate|write)\b/i;
+const action = /^(?:analy[sz]e|build|calculate|clip|compare|compose|cut|create|debug|describe|design|draft|edit|evaluate|explain|extract|find|fix|generate|give|implement|improve|list|locate|look for|make|outline|plan|produce|proofread|recap|recommend|redesign|refactor|review|rewrite|search for|show me|suggest|summari[sz]e|tell me|test|translate|trim|write)\b/i;
 const question = /^(?:where|what|when|why|who|how|which|is|are|can|should|does|do)\b[^\n]*\?/i;
 const limit = /\b(?:only|without|avoid|must|do not|don['’]t|at (?:most|least)|up to|under \d|within \d|between \d|exactly|budget|deadline|limit)\b|\b\d+\s*(?:words?|sentences?|minutes?|hours?|seconds?|bullets?|days?|pages?|fps)\b/i;
 const output = /\b(?:as (?:an? )?(?:table|checklist|outline|list|paragraph|script)|bullet points?|in (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:bullets?|sentences?|paragraphs?)|markdown|json|csv|code only|working code|html|wireframe|step by step|in \d+ steps)\b/i;
@@ -57,6 +57,9 @@ function inspectDraft({ proofread, attachedContext }: Input) {
   const restricted = /\b(?:only|without|avoid|no|do not|don['’]t|exactly|keep)\b/i.test(direct);
 
   const lookup = direct.match(/^(?:find|locate|look for|search for|show me)\s+([^.!?\r\n]+?)[?!.]?$/i);
+  const clipRequest = direct.match(/^(?:clip|cut|extract|pull|make|turn|repurpose)\b[^.\n]{0,100}\b(?:shorts?|short[ -]form|highlights?|reels?|clips?)\b[^.\n]{0,100}\b(?:video|footage|recording|stream|episode|webinar|podcast)\b/i)
+    || /^(?:clip|cut|extract|pull|turn|repurpose)\b[^.\n]{0,100}\b(?:video|footage|recording|stream|episode|webinar|podcast)\b[^.\n]{0,100}\b(?:shorts?|short[ -]form|highlights?|reels?|clips?)\b/i.test(direct);
+  const shortCount = direct.match(/\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:(?:short|vertical|standalone|highlight)\s+)?(?:shorts?|reels?|highlights?|clips?)\b/i)?.[1];
   const photo = lookup?.[1].match(/^(?:an?|the)\s+(?:photo(?:graph)?|picture|image)\s+of\s+(.+)$/i);
   const mediaPrompt = direct.match(/^(?:write|draft|create|generate)\s+(?:(?:an?|the)\s+)?(?:(video|clip|animation|image|photo|illustration|render)\s+prompt(?:\s+for)?|prompt\s+for\s+(?:(?:an?|the)\s+)?(video|clip|animation|image|photo|illustration|render))\b/i);
   const media = direct.match(/^(?:generate|create|make|produce|design)\s+(?:(?:an?|the)\s+)?(?:(?:\d+[ -](?:second|minute)|short|vertical|horizontal|landscape|portrait|cinematic|realistic|animated|photorealistic|\d{1,2}:\d{1,2})\s+)*(video|clip|animation|image|photo|illustration|render)\b(?![ -]+(?:prompt|script|caption|description|editor|editing|generator|app|player|gallery|website|site)\b)/i);
@@ -83,6 +86,34 @@ function inspectDraft({ proofread, attachedContext }: Input) {
         explanation: 'Asked for the source and credit so the photo can be verified.',
       });
     }
+  } else if (clipRequest) {
+    category = 'Video editing';
+    understoodOutput = true;
+    hasSubject = true;
+    const roughShorts = direct.match(/^(?:clip|cut|extract|pull)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+shorts\s+(?:out of|from)\s+(?:this|the|my|an?)\s+long[- ]form video[.?!]?$/i);
+    if (roughShorts) task = `Edit the provided long-form video into exactly ${roughShorts[1]} standalone Shorts.`;
+    if (!attachedContext?.trim() && !/(?:https?:\/\/|www\.)/.test(direct)) gaps.push({
+      criterion: 'context',
+      label: 'Source video',
+      advice: 'Provide the video or a link. A timestamped transcript can help select moments, but the video is needed to export them.',
+    });
+    if (!shortCount && !/\b\d+\s+vertical\s+clips?\b/i.test(direct)) gaps.push({
+      criterion: 'constraints',
+      label: 'Clip count',
+      advice: 'Specify how many clips to select if the count matters.',
+    });
+    if (!/\b(?:hook|standalone|non[- ]overlapping|key moments|best moments|funniest|most engaging|select(?:ion)? criteria|audience)\b/i.test(direct)) gaps.push({
+      criterion: 'tone',
+      label: 'Moment selection',
+      advice: 'Say what makes a moment worth clipping.',
+      addition: 'Pick distinct moments with a strong opening and enough context to make sense on their own. Cut dead air and keep the original meaning.',
+    });
+    if (!/\b(?:timecodes?|timestamps?|start and end times?|export|deliverables?|mp4|captions only)\b/i.test(direct)) gaps.push({
+      criterion: 'tone',
+      label: 'Clip deliverables',
+      advice: 'Ask for source timestamps or describe how to deliver the edited clips.',
+      addition: 'For each Short, give the source start and end timestamps and a short title. If export is supported, return each clip as a separate video.',
+    });
   } else if (media || mediaPrompt) {
     const mediaType = mediaPrompt?.[1] || mediaPrompt?.[2] || media?.[1] || 'image';
     const moving = /^(?:video|clip|animation)$/i.test(mediaType);

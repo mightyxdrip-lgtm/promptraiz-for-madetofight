@@ -53,3 +53,22 @@ test('a summary audit recognizes a specified output format and distinguishes an 
   assert.deepEqual(withReport.audit.missingElements, []);
   assert.match(withReport.rewrite.optimizedPrompt, /three bullets[\s\S]*wait times fell/);
 });
+
+test('editing an existing video preserves the exact clip count and asks for the source', () => {
+  const draft = 'help me clip 7 shorts out of this long form video';
+  const { audit, rewrite } = assess(draft);
+  assert.equal(audit.category, 'Video editing');
+  assert(audit.missingElements.includes('Source video'));
+  assert(!audit.missingElements.includes('Requested action'));
+  assert.match(rewrite.optimizedPrompt, /exactly 7 standalone Shorts/);
+  assert.match(rewrite.optimizedPrompt, /start and end timestamps/);
+  assert(!assess('Clip 7 shorts from this video: https://example.com/video').audit.missingElements.includes('Source video'));
+});
+
+test('clip repurposing respects restrictions and does not add new content requirements', () => {
+  const draft = 'Turn this podcast episode into 4 clips. Only return timestamps and do not add captions.';
+  const { audit, rewrite } = assess(draft, 'Episode transcript with timestamps');
+  assert.equal(audit.category, 'Video editing');
+  assert(!audit.missingElements.includes('Source video'));
+  assert.equal(rewrite.optimizedPrompt, draft + '\n\nReference material:\nEpisode transcript with timestamps');
+});
